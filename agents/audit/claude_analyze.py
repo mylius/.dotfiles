@@ -10,7 +10,8 @@ import json
 import os
 import re
 
-ROOT = os.path.join(os.environ.get("WORKSPACE_ROOT") or os.path.expanduser("~"), ".claude/projects")
+ROOT = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR")
+                    or os.path.join(os.environ.get("WORKSPACE_ROOT") or os.path.expanduser("~"), ".claude"), "projects")
 OUT = os.path.join(os.environ["AUDIT_OUT"], "claude")
 START, END = os.environ["AUDIT_START"], os.environ["AUDIT_END"]
 
@@ -616,6 +617,7 @@ def main():
     stats = collections.Counter()
     stats["files"] = nfiles
     stats["duplicate_tool_use_ids_skipped"] = dup_calls
+    stats["excluded_out_of_window"] = 0
     rows = []
     for tid, c in calls.items():
         day = c["ts"][:10]

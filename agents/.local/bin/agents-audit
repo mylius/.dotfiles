@@ -32,6 +32,10 @@ def main():
     for sub in ("claude", "codex/data"):
         (out / sub).mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, AUDIT_START=str(start), AUDIT_END=str(end), AUDIT_OUT=str(out))
+    # Same defaults as agents-sync: on the Linux dev box both tools keep their state under /workspace.
+    for var, path in (("CLAUDE_CONFIG_DIR", "/workspace/.claude"), ("CODEX_HOME", "/workspace/.codex")):
+        if not env.get(var) and os.path.isdir(path):
+            env[var] = path
     for step in STEPS:
         r = subprocess.run([sys.executable, "-I", str(AUDIT / step)], env=env, cwd=out,
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)

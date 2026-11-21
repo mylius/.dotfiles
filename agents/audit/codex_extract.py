@@ -14,7 +14,8 @@ import re
 import shlex
 import collections
 
-ROOT = os.path.join(os.environ.get("WORKSPACE_ROOT") or os.path.expanduser("~"), ".codex/sessions")
+ROOT = os.path.join(os.environ.get("CODEX_HOME")
+                    or os.path.join(os.environ.get("WORKSPACE_ROOT") or os.path.expanduser("~"), ".codex"), "sessions")
 OUT_DIR = os.path.join(os.environ["AUDIT_OUT"], "codex", "data")
 OUT = os.path.join(OUT_DIR, "units.jsonl")
 WIN_LO, WIN_HI = os.environ["AUDIT_START"], os.environ["AUDIT_END"]

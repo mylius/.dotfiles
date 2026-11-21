@@ -9,7 +9,8 @@ import re
 BASE = os.path.join(os.environ["AUDIT_OUT"], "codex")
 UNITS = os.path.join(BASE, "data", "units.jsonl")
 REPORT = os.path.join(BASE, "report.md")
-ROOT = os.path.join(os.environ.get("WORKSPACE_ROOT") or os.path.expanduser("~"), ".codex/sessions")
+ROOT = os.path.join(os.environ.get("CODEX_HOME")
+                    or os.path.join(os.environ.get("WORKSPACE_ROOT") or os.path.expanduser("~"), ".codex"), "sessions")
 WIN_LO, WIN_HI = os.environ["AUDIT_START"], os.environ["AUDIT_END"]
 
 ATTRIB = {"ok", "expected", "sandbox", "network", "user-denied", "blocked", "real"}
