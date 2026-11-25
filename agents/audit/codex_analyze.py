@@ -137,7 +137,7 @@ def main():
     ev_total, ev_fail = patch_event_stats()
     out = []
     w = out.append
-    stats = json.load(open(os.path.join(BASE, "data", "stats.json")))
+    stats = collections.Counter(json.load(open(os.path.join(BASE, "data", "stats.json"))))
     w("## 0. Scope, method, and limits\n")
     w("- Source: %d rollout files under $WORKSPACE_ROOT/.codex/sessions (main and sub-agent threads). Window: call timestamp UTC date %s to %s. "
       "In-window tool calls: %d; out of window: %d. Malformed JSON lines skipped: %d. Duplicate call IDs across files: none found. "
