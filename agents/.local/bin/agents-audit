@@ -6,6 +6,11 @@ transcripts and Codex rollouts, and writes claude/report_tables.md and
 codex/report.md under the output directory. The window defaults to the 30
 days ending yesterday (UTC). Reports quote redacted command output, so they
 stay outside the dotfiles repo.
+
+The last step writes metrics.csv and merges the window's rows into
+$XDG_STATE_HOME/agents-audit/metrics.csv, one history across all runs. After
+adding corrections.md to the output directory, run again with --metrics-only
+to include the correction counts.
 """
 import argparse
 import datetime
@@ -16,7 +21,7 @@ from pathlib import Path
 
 AUDIT = Path(os.path.realpath(__file__)).parents[2] / "audit"
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "agents-audit"
-STEPS = ["claude_analyze.py", "claude_report.py", "codex_extract.py", "codex_analyze.py"]
+STEPS = ["claude_analyze.py", "claude_report.py", "codex_extract.py", "codex_analyze.py", "metrics.py"]
 
 
 def main():
@@ -25,6 +30,8 @@ def main():
     p.add_argument("--end", default=yesterday.isoformat(), help="last UTC day, YYYY-MM-DD")
     p.add_argument("--start", help="first UTC day; default 29 days before --end")
     p.add_argument("--out", help=f"output directory; default {STATE}/START_END")
+    p.add_argument("--metrics-only", action="store_true",
+                   help="only rebuild metrics.csv from an earlier run's output, e.g. after adding corrections.md")
     a = p.parse_args()
     end = datetime.date.fromisoformat(a.end)
     start = datetime.date.fromisoformat(a.start) if a.start else end - datetime.timedelta(days=29)
@@ -36,13 +43,14 @@ def main():
     for var, path in (("CLAUDE_CONFIG_DIR", "/workspace/.claude"), ("CODEX_HOME", "/workspace/.codex")):
         if not env.get(var) and os.path.isdir(path):
             env[var] = path
-    for step in STEPS:
+    for step in STEPS[-1:] if a.metrics_only else STEPS:
         r = subprocess.run([sys.executable, "-I", str(AUDIT / step)], env=env, cwd=out,
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         if r.returncode:
             sys.exit(f"agents-audit: {step} failed (exit {r.returncode}):\n{r.stderr[-2000:]}")
     print(out / "claude" / "report_tables.md")
     print(out / "codex" / "report.md")
+    print(STATE / "metrics.csv")
 
 
 if __name__ == "__main__":
