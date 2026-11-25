@@ -6,6 +6,9 @@ Reads the hook JSON on stdin and denies:
   (off when AGENT_PUSH_GUARD=0).
 - `pkill -f PATTERN` where PATTERN would also match the agent's own shell.
 - `kill $(pgrep -f PATTERN)` and `pgrep -f PATTERN | xargs kill`, for the same reason.
+- Stopping or restarting the T3 Code server (kill of its PID, pkill/killall/pgrep
+  patterns naming t3, or starting `run-t3.sh serve`), unless the command carries
+  AGENT_ALLOW_T3_RESTART=1.
 Anything it cannot parse is allowed.
 """
 import json
@@ -133,6 +136,47 @@ def check_pgrep_kill(command):
                  "pgrep -f '[v]ite dev', or kill a saved PID.")
 
 
+T3_ALLOW = "AGENT_ALLOW_T3_RESTART=1"
+T3_START = re.compile(r"(?:^|[;&|(]\s*|\b(?:nohup|exec|setsid)\s+|-c\s+['\"])\S*(?:run-t3\.sh|(?<![\w.-])t3)\s+serve\b")
+T3_WORD = re.compile(r"(?<![\w.-])(?:t3|run-t3\.sh)(?![\w.-])")
+KILLER = re.compile(r"(?<![\w-])(kill|pkill|killall|pgrep)\b([^;|&)`]*)")
+
+
+def is_t3_server(pid):
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            args = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
+    except OSError:
+        return False
+    return "serve" in args and any(os.path.basename(a) in ("t3", "run-t3.sh") for a in args[:3])
+
+
+def check_t3(command):
+    # Restarting the T3 server drops every T3 session's tool connection (33 failed
+    # t3-code calls on 2026-10-29), so only do it when the user asked for it.
+    if T3_ALLOW in command:
+        return
+    hit = T3_START.search(command) is not None
+    if not hit and re.search(r"(?<![\w-])(kill|pkill|killall)\b", command):
+        for m in KILLER.finditer(command):
+            try:
+                args = shlex.split(m.group(2))
+            except ValueError:
+                args = m.group(2).split()
+            if m.group(1) == "kill" and (
+                    "-0" in args or "-s0" in args or ("-s" in args and "0" in args)):
+                continue
+            words = [re.sub(r"\[(.)\]", r"\1", a) for a in args if not a.startswith("-")]
+            hit = any(T3_WORD.search(w) for w in words) or (
+                m.group(1) == "kill" and any(a.isdigit() and is_t3_server(a) for a in args))
+            if hit:
+                break
+    if hit:
+        deny("This stops or restarts the T3 Code server, which every T3 session talks to; "
+             "their tool calls fail until it is back. Don't restart T3 unless the user "
+             f"asked. If they did, prefix the command with {T3_ALLOW}.")
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -145,6 +189,7 @@ def main():
         return
     cwd = data.get("cwd") or os.getcwd()
     check_pgrep_kill(command)
+    check_t3(command)
     for argv in segments(command):
         while argv and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", argv[0]):
             argv = argv[1:]  # leading VAR=value
