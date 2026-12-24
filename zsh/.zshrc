@@ -78,6 +78,8 @@ if [ -f "$HOME/.deno/env" ]; then
     . "$HOME/.deno/env"
 fi
 
+autoload -Uz compinit && compinit -d "$ZSH_COMPDUMP"
+
 # Initialize tools with caching
 export _ZO_EXCLUDE_DIRS="$WORKSPACE_ROOT/wt:$WORKSPACE_ROOT/wt/*:$WORKSPACE_ROOT/wt/*/*"
 _cache_init "zoxide" "zoxide init zsh"
