@@ -110,7 +110,7 @@ def check_pkill(argv):
     if patterns and not any("[" in p for p in patterns):
         deny("pkill -f matches its own shell, whose command line contains the pattern, "
              "and kills it (exit 144). Bracket one character, e.g. pkill -f '[v]ite dev', "
-             "or kill a saved PID.")
+             "and run it as a call of its own, or kill a saved PID.")
 
 
 PGREP = re.compile(r"\bpgrep\b([^;|&)`]*)")

@@ -47,6 +47,14 @@ Skills: `skills/` is linked into `~/.agents/skills` everywhere,
 `skills-private/` on private machines, and `~/.dotfiles-work/skills/` on work
 machines. `agents-skills-sync` also installs the npm-distributed skills.
 
+`agents-sync` also adds a line to `~/.zshenv` that loads `zsh/agent-shell.zsh`,
+so a glob without matches no longer fails the commands agents run.
+
+`worktree-prune` removes linked worktrees whose branch is merged, clean and
+unused for a day, and deletes the local branch. `dotfiles-sync` runs it hourly
+on private machines and logs to `~/.local/state/dotfiles-sync.log`. Try it with
+`worktree-prune --dry-run`; `git worktree lock PATH` keeps a worktree.
+
 ## T3 Code machines
 
 `t3-mesh` adds a machine to the T3 Code environments on the tailnet, so agents

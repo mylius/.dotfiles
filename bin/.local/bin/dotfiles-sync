@@ -88,6 +88,15 @@ else
     log "agents-skills-sync failed (exit $?)"
 fi
 
+# Remove worktrees whose branch is merged and that nobody has used for a day.
+if [[ $DOTFILES_PROFILE == private ]]; then
+    if "$DOTFILES/bin/.local/bin/worktree-prune" >>"$LOG" 2>&1; then
+        log "worktree-prune ok"
+    else
+        log "worktree-prune: some repositories not checked"
+    fi
+fi
+
 # T3 Code links expire after 30 days; once a day, re-link the ones due.
 renew_stamp="$LOG_DIR/t3-mesh-renew.stamp"
 if [[ ! -e $renew_stamp || -n $(find "$renew_stamp" -mmin +1380 2>/dev/null) ]]; then

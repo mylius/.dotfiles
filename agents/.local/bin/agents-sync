@@ -70,6 +70,14 @@ mkdir -p "$claude_dir"
 render Codex > "$claude_dir/CLAUDE.md.new"
 mv "$claude_dir/CLAUDE.md.new" "$claude_dir/CLAUDE.md"
 
+# Shell options for the commands agents run.
+zshenv="$HOME/.zshenv"
+if ! grep -qs 'agent-shell\.zsh' "$zshenv"; then
+  [[ ! -s $zshenv || -z $(tail -c 1 "$zshenv") ]] || print >> "$zshenv"  # end an unfinished last line
+  print -r -- '[[ ! -r ~/.dotfiles/zsh/agent-shell.zsh ]] || source ~/.dotfiles/zsh/agent-shell.zsh' >> "$zshenv"
+  log "added agent-shell.zsh to $zshenv"
+fi
+
 # Agent tools on PATH.
 bin_dir="$WORKSPACE_ROOT/.local/bin"
 mkdir -p "$bin_dir"

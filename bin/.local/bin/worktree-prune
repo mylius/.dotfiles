@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Remove linked Git worktrees whose branch is merged, and delete the branch.
+
+    worktree-prune [--dry-run] [--idle-hours N] [REPO ...]
+
+Without REPO it looks at every repository up to three levels below
+~/.t3/projects, ~/projects and ~/Projekte, plus ~/.dotfiles. dotfiles-sync runs
+it hourly on private machines.
+
+A worktree is removed only when all of these hold:
+- it is on a branch, and is neither the main checkout nor locked,
+- the branch is merged: its tip came into origin's default branch through a
+  merge commit, or a merged GitHub PR has exactly this tip (squash merges),
+- it has no modified or untracked files (ignored files go with the worktree),
+- Git has not touched it for --idle-hours (default 24),
+- no running process has its working directory there.
+A branch without commits of its own counts as unmerged, so new worktrees stay.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+ROOTS = [HOME / ".t3/projects", HOME / "projects", HOME / "Projekte"]
+
+
+def git(repo, *args, check=True):
+    r = subprocess.run(["git", "--no-optional-locks", "-C", str(repo), *args],
+                       capture_output=True, text=True, timeout=300)
+    if check and r.returncode:
+        raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip()[:200]}")
+    return r
+
+
+def find_repos():
+    repos = [HOME / ".dotfiles"] if (HOME / ".dotfiles/.git").is_dir() else []
+    for root in ROOTS:
+        for depth in ("*", "*/*", "*/*/*"):
+            repos += [g.parent for g in root.glob(depth + "/.git") if g.is_dir()]
+    return sorted(set(repos))
+
+
+def worktrees(repo):
+    out, cur = [], {}
+    for line in git(repo, "worktree", "list", "--porcelain").stdout.splitlines() + [""]:
+        if line:
+            key, _, value = line.partition(" ")
+            cur[key] = value
+        elif cur:
+            out.append(cur)
+            cur = {}
+    return out[1:]  # the first entry is the main checkout
+
+
+def process_dirs():
+    """Working directories of running processes, or None if they can't be read."""
+    if sys.platform == "darwin":
+        r = subprocess.run(["lsof", "-w", "-a", "-d", "cwd", "-Fn"], capture_output=True, text=True)
+        dirs = {line[1:] for line in r.stdout.splitlines() if line.startswith("n")}
+        return dirs or None
+    dirs = set()
+    for link in Path("/proc").glob("[0-9]*/cwd"):
+        try:
+            dirs.add(os.readlink(link))
+        except OSError:
+            pass
+    return dirs or None
+
+
+def merged(repo, base, own, tip, branch):
+    if git(repo, "merge-base", "--is-ancestor", tip, base, check=False).returncode == 0 and tip not in own:
+        return True
+    try:
+        r = subprocess.run(["gh", "pr", "list", "--state", "merged", "--head", branch, "--json", "headRefOid"],
+                           cwd=repo, capture_output=True, text=True, timeout=60)
+        return r.returncode == 0 and any(p["headRefOid"] == tip for p in json.loads(r.stdout or "[]"))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+
+
+def last_touched(path):
+    gitdir = Path(git(path, "rev-parse", "--absolute-git-dir").stdout.strip())
+    files = [gitdir / "HEAD", gitdir / "index", gitdir / "logs/HEAD", Path(path)]
+    return max(f.stat().st_mtime for f in files if f.exists())
+
+
+def keep_reason(repo, wt, base, own, dirs, idle_hours):
+    path, branch = wt["worktree"], wt.get("branch", "").removeprefix("refs/heads/")
+    if not branch:
+        return "detached"
+    if "locked" in wt:
+        return "locked"
+    if "prunable" in wt or not os.path.isdir(path):
+        return "folder missing"
+    if branch == base.split("/", 1)[1]:
+        return "default branch"
+    if (time.time() - last_touched(path)) / 3600 < idle_hours:
+        return "recently used"
+    if git(path, "status", "--porcelain").stdout.strip():
+        return "uncommitted files"
+    real = os.path.realpath(path)
+    if any(d == real or d.startswith(real + "/") for d in dirs):
+        return "in use by a process"
+    if not merged(repo, base, own, wt["HEAD"], branch):
+        return "not merged"
+    return None
+
+
+def prune(repo, dirs, args):
+    linked = worktrees(repo)
+    if not linked or git(repo, "remote", "get-url", "origin", check=False).returncode:
+        return
+    git(repo, "fetch", "--quiet", "origin")
+    head = git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD", check=False).stdout.strip()
+    base = head or "origin/main"
+    own = set(git(repo, "rev-list", "--first-parent", base).stdout.split())
+    kept = {}
+    for wt in linked:
+        path = wt["worktree"]
+        try:
+            reason = keep_reason(repo, wt, base, own, dirs, args.idle_hours)
+            if reason:
+                kept[reason] = kept.get(reason, 0) + 1
+                continue
+            branch = wt["branch"].removeprefix("refs/heads/")
+            if not args.dry_run:
+                git(repo, "worktree", "remove", path)  # refuses if files appeared meanwhile
+                git(repo, "update-ref", "-d", wt["branch"], wt["HEAD"])
+            print(f"{'would remove' if args.dry_run else 'removed'} {path} ({branch} {wt['HEAD'][:9]})")
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            print(f"skipped {path}: {e}")
+    if kept:
+        print(f"{repo}: kept " + ", ".join(f"{n} {r}" for r, n in sorted(kept.items())))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--idle-hours", type=float, default=24)
+    p.add_argument("repo", nargs="*", type=Path)
+    args = p.parse_args()
+    dirs = process_dirs()
+    if dirs is None:
+        sys.exit("worktree-prune: can't read the processes' working directories; removed nothing")
+    failed = False
+    for repo in args.repo or find_repos():
+        try:
+            prune(repo, dirs, args)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            print(f"{repo}: {e}")
+            failed = True
+    sys.exit(failed)
+
+
+if __name__ == "__main__":
+    main()
