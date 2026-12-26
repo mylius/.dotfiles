@@ -8,6 +8,8 @@ Apply the `unslop` skill to every user-facing response. Before replying, read an
 
 Before editing code or running builds, tests, or lint, create a dedicated clean Git worktree from `main` unless the user names another base. Do not work in the primary checkout or a dirty worktree. If you are already in a clean worktree on the branch the task is about, use it; to build or test that branch, don't make a new worktree from `main`. Name branches `jangabrielmylius/{product-name}/{meaningful_change_description_short}`.
 
+Create worktrees under `~/.t3/worktrees/{repo}/` unless the project says otherwise. On private machines `worktree-prune` removes a worktree and its local branch about a day after its last use, once the branch is merged and nothing is uncommitted. Ignored files go with it, so copy out anything worth keeping.
+
 If work began in the wrong checkout, do not merely report it. Create the correct worktree, reapply or move only the task's changes there, restore the original checkout without disturbing pre-existing changes, and validate from the worktree.
 
 # Execution and recovery
@@ -72,7 +74,8 @@ To launch one:
 - Batch small independent searches, reads, and checks that are already ready into one tool call when practical. Do not wait for more work to form a batch.
 - Prefer targeted output when appropriate, such as relevant matches, line ranges, or summaries, while preserving the context needed for correctness.
 - A test, build, or lint command piped into `tail`, `head`, or `grep` exits with the status of the last command in the pipe, so a failing run looks like a pass. Start the command with `set -o pipefail`, or write the full log to a file, check the runner's exit code, then print the tail.
-- zsh fails on a glob that matches nothing (`no matches found`). Quote patterns meant for another tool, such as `rg -g '*.ts'`. To list files that may not exist, use `find DIR -maxdepth 1 -name 'PATTERN'`; the `(N)` qualifier doesn't work in Claude's Bash tool, and `ls` with an empty glob lists the current directory. Quote words that start with `=`, such as `echo '====='`; zsh expands `=word` to a command path.
+- Quote patterns meant for another tool, such as `rg -g '*.ts'`; otherwise the shell expands them when files match. In agent shells an unquoted glob that matches nothing is passed on as text, as in bash. Quote words that start with `=`, such as `echo '====='`; zsh expands `=word` to a command path.
+- Run `pkill -f` as a command of its own, with nothing else in the same call, and bracket one character: `pkill -f '[v]ite dev'`. It matches full command lines, so any other mention of the name in the call makes it kill your own shell (exit 144).
 - Backticks inside double quotes run as commands. Use single quotes for text that contains backticks.
 - Don't send Ctrl-C to a running Bazel command, and don't start a second Bazel command in the same workspace while one is running; it waits for the first.
 - Run `git fetch origin main` before `git merge-base` or any diff against `origin/main`.
